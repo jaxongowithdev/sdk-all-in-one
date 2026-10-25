@@ -20,6 +20,15 @@ abstract class AllInOneSdkPlatform extends PlatformInterface {
     throw UnimplementedError('getPlatformVersion() has not been implemented.');
   }
 
+  /// Shows the iOS tracking prompt when the status is not determined.
+  /// Returns `authorized`, `denied`, `restricted`, `notDetermined`,
+  /// or `notSupported` on platforms without App Tracking Transparency.
+  Future<String> requestTrackingAuthorization() {
+    throw UnimplementedError(
+      'requestTrackingAuthorization() has not been implemented.',
+    );
+  }
+
   Future<void> configureFacebookSdk(Map<String, Object?> arguments) {
     throw UnimplementedError(
       'configureFacebookSdk() has not been implemented.',

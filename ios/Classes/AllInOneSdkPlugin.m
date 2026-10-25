@@ -1,5 +1,6 @@
 #import "AllInOneSdkPlugin.h"
 
+#import <AppTrackingTransparency/AppTrackingTransparency.h>
 #import <FBSDKCoreKit/FBSDKCoreKit.h>
 #import <FirebaseAnalytics/FirebaseAnalytics.h>
 #import <FirebaseCore/FirebaseCore.h>
@@ -26,7 +27,190 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
       kAllInOneFacebookGraphAPIVersion;
 }
 
+// iPadOS will not present the tracking alert unless the application is
+// active and the scene can display it. Asking earlier completes immediately
+// with notDetermined and the dialog never appears.
+static const NSInteger kAllInOneAttMaxAttempts = 10;
+static BOOL gAttFinished = NO;
+static BOOL gAttRequestInFlight = NO;
+static NSInteger gAttAttempts = 0;
+static NSMutableArray *gAttWaiters = nil;
+static NSArray *gAttObservers = nil;
+
+static NSString *AllInOneTrackingStatusName(void) {
+  if (@available(iOS 14, *)) {
+    switch ([ATTrackingManager trackingAuthorizationStatus]) {
+      case ATTrackingManagerAuthorizationStatusAuthorized:
+        return @"authorized";
+      case ATTrackingManagerAuthorizationStatusDenied:
+        return @"denied";
+      case ATTrackingManagerAuthorizationStatusRestricted:
+        return @"restricted";
+      case ATTrackingManagerAuthorizationStatusNotDetermined:
+        return @"notDetermined";
+    }
+  }
+  return @"authorized";
+}
+
+static BOOL AllInOneTrackingAuthorized(void) {
+  if (@available(iOS 14, *)) {
+    return [ATTrackingManager trackingAuthorizationStatus] ==
+           ATTrackingManagerAuthorizationStatusAuthorized;
+  }
+  return YES;
+}
+
+static void AllInOneRequestTrackingAuthorizationWhenActive(void);
+
+static void AllInOneStopObservingActivation(void) {
+  if (gAttObservers == nil) {
+    return;
+  }
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  for (id observer in gAttObservers) {
+    [center removeObserver:observer];
+  }
+  gAttObservers = nil;
+}
+
+static void AllInOneCompleteTrackingAuthorization(void) {
+  if (gAttFinished) {
+    return;
+  }
+  gAttFinished = YES;
+  gAttRequestInFlight = NO;
+  AllInOneStopObservingActivation();
+  NSArray *waiters = [gAttWaiters copy];
+  [gAttWaiters removeAllObjects];
+  NSLog(@"[AllInOneSdk] ATT resolved status=%@", AllInOneTrackingStatusName());
+  for (void (^waiter)(void) in waiters) {
+    waiter();
+  }
+}
+
+static void AllInOneObserveActivation(void) {
+  if (gAttFinished || gAttObservers != nil) {
+    return;
+  }
+  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+  NSOperationQueue *queue = [NSOperationQueue mainQueue];
+  void (^onActive)(NSNotification *) = ^(__unused NSNotification *note) {
+    AllInOneRequestTrackingAuthorizationWhenActive();
+  };
+  id appObserver =
+      [center addObserverForName:UIApplicationDidBecomeActiveNotification
+                          object:nil
+                           queue:queue
+                      usingBlock:onActive];
+  id sceneObserver =
+      [center addObserverForName:UISceneDidActivateNotification
+                          object:nil
+                           queue:queue
+                      usingBlock:onActive];
+  gAttObservers = @[ appObserver, sceneObserver ];
+}
+
+static void AllInOneRequestTrackingAuthorizationWhenActive(void) {
+  void (^work)(void) = ^{
+    if (gAttFinished || gAttRequestInFlight) {
+      return;
+    }
+    if (@available(iOS 14, *)) {
+      if ([ATTrackingManager trackingAuthorizationStatus] !=
+          ATTrackingManagerAuthorizationStatusNotDetermined) {
+        AllInOneCompleteTrackingAuthorization();
+        return;
+      }
+    } else {
+      AllInOneCompleteTrackingAuthorization();
+      return;
+    }
+
+    if (UIApplication.sharedApplication.applicationState !=
+        UIApplicationStateActive) {
+      AllInOneObserveActivation();
+      return;
+    }
+
+    // Same-turn requests during scene activation are ignored on iPad.
+    gAttRequestInFlight = YES;
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)),
+        dispatch_get_main_queue(), ^{
+          if (gAttFinished) {
+            gAttRequestInFlight = NO;
+            return;
+          }
+          if (UIApplication.sharedApplication.applicationState !=
+              UIApplicationStateActive) {
+            gAttRequestInFlight = NO;
+            AllInOneObserveActivation();
+            return;
+          }
+          NSLog(@"[AllInOneSdk] Requesting App Tracking Transparency "
+                @"authorization");
+          if (@available(iOS 14, *)) {
+            [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(
+                                   ATTrackingManagerAuthorizationStatus status) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                gAttRequestInFlight = NO;
+                if (status == ATTrackingManagerAuthorizationStatusNotDetermined &&
+                    gAttAttempts < kAllInOneAttMaxAttempts) {
+                  gAttAttempts += 1;
+                  NSLog(@"[AllInOneSdk] ATT prompt was not presented "
+                        @"(attempt %ld), retrying",
+                        (long)gAttAttempts);
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                               (int64_t)(0.5 * NSEC_PER_SEC)),
+                                 dispatch_get_main_queue(), ^{
+                                   AllInOneRequestTrackingAuthorizationWhenActive();
+                                 });
+                  return;
+                }
+                AllInOneCompleteTrackingAuthorization();
+              });
+            }];
+          } else {
+            AllInOneCompleteTrackingAuthorization();
+          }
+        });
+  };
+
+  if ([NSThread isMainThread]) {
+    work();
+  } else {
+    dispatch_async(dispatch_get_main_queue(), work);
+  }
+}
+
+static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
+  if (block == nil) {
+    return;
+  }
+  void (^work)(void) = ^{
+    if (gAttFinished) {
+      block();
+      return;
+    }
+    if (gAttWaiters == nil) {
+      gAttWaiters = [NSMutableArray array];
+    }
+    [gAttWaiters addObject:[block copy]];
+    AllInOneRequestTrackingAuthorizationWhenActive();
+  };
+  if ([NSThread isMainThread]) {
+    work();
+  } else {
+    dispatch_async(dispatch_get_main_queue(), work);
+  }
+}
+
 @implementation AllInOneSdkPlugin
+
++ (void)requestTrackingAuthorizationWhenActive {
+  AllInOneRequestTrackingAuthorizationWhenActive();
+}
 
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
   FlutterMethodChannel *channel =
@@ -35,7 +219,12 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
   AllInOneSdkPlugin *instance = [[AllInOneSdkPlugin alloc] init];
   [registrar addMethodCallDelegate:instance channel:channel];
   AllInOneApplyFacebookGraphAPIVersion();
-  [instance bootstrapFromCachedConfig];
+  AllInOneObserveActivation();
+  // Cached SDK startup reads the advertising identifier. Wait until the
+  // tracking prompt has been answered.
+  AllInOnePerformAfterTrackingAuthorization(^{
+    [instance bootstrapFromCachedConfig];
+  });
 }
 
 - (void)bootstrapFromCachedConfig {
@@ -52,9 +241,25 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
   [self configureTikTokWithDictionary:cachedTikTok];
 }
 
-- (void)configureFirebaseWithDictionary:(NSDictionary *)args {
+- (BOOL)isValidFirebaseAPIKey:(NSString *)apiKey {
+  // FIRInstallations raises an uncaught NSException unless the key is exactly
+  // 39 characters, starts with "A", and is base64url.
+  if (apiKey.length != 39) {
+    return NO;
+  }
+  if (![[apiKey substringToIndex:1] isEqualToString:@"A"]) {
+    return NO;
+  }
+  NSMutableCharacterSet *allowed = [NSMutableCharacterSet alphanumericCharacterSet];
+  [allowed addCharactersInString:@"-_"];
+  NSCharacterSet *characters =
+      [NSCharacterSet characterSetWithCharactersInString:apiKey];
+  return [allowed isSupersetOfSet:characters];
+}
+
+- (BOOL)configureFirebaseWithDictionary:(NSDictionary *)args {
   if (![args isKindOfClass:[NSDictionary class]])
-    return;
+    return NO;
 
   NSString *googleAppId = args[@"googleAppId"];
   if (![googleAppId isKindOfClass:[NSString class]] || googleAppId.length == 0) {
@@ -66,6 +271,15 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
   NSString *bundleId = args[@"bundleId"];
   NSString *storageBucket = args[@"storageBucket"];
 
+  if ([apiKey isKindOfClass:[NSString class]]) {
+    apiKey = [apiKey stringByTrimmingCharactersInSet:
+                         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableCharacterSet *allowed = [NSMutableCharacterSet alphanumericCharacterSet];
+    [allowed addCharactersInString:@"-_"];
+    apiKey = [[apiKey componentsSeparatedByCharactersInSet:[allowed invertedSet]]
+        componentsJoinedByString:@""];
+  }
+
   if (![googleAppId isKindOfClass:[NSString class]] ||
       googleAppId.length == 0 ||
       ![gcmSenderId isKindOfClass:[NSString class]] ||
@@ -74,7 +288,15 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
       projectId.length == 0) {
     NSLog(@"[AllInOneSdk] Firebase: skipped (missing "
           @"googleAppId/gcmSenderId/apiKey/projectId)");
-    return;
+    return NO;
+  }
+
+  if (![self isValidFirebaseAPIKey:apiKey]) {
+    NSLog(@"[AllInOneSdk] Firebase: skipped (apiKey length %lu, expected 39)",
+          (unsigned long)apiKey.length);
+    [[NSUserDefaults standardUserDefaults]
+        removeObjectForKey:kAllInOneFirebaseConfigKey];
+    return NO;
   }
 
   id analyticsRaw = args[@"isAnalyticsEnabled"];
@@ -100,7 +322,15 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
         storageBucket.length > 0) {
       options.storageBucket = storageBucket;
     }
-    [FIRApp configureWithOptions:options];
+    @try {
+      [FIRApp configureWithOptions:options];
+    } @catch (NSException *exception) {
+      NSLog(@"[AllInOneSdk] Firebase configure failed (apiKey length %lu): %@",
+            (unsigned long)apiKey.length, exception);
+      [[NSUserDefaults standardUserDefaults]
+          removeObjectForKey:kAllInOneFirebaseConfigKey];
+      return NO;
+    }
     NSLog(@"[AllInOneSdk] Firebase Core: FIRApp configured (projectId=%@, "
           @"googleAppId=%@)",
           projectId, googleAppId);
@@ -118,6 +348,7 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
     [FIRAnalytics setAnalyticsCollectionEnabled:YES];
     NSLog(@"[AllInOneSdk] Firebase Analytics: collectionEnabled=YES (default)");
   }
+  return YES;
 }
 
 - (BOOL)configureFacebookWithDictionary:(NSDictionary *)args
@@ -149,34 +380,32 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
   }
 
   id autoLog = args[@"autoLogAppEventsEnabled"];
+  BOOL autoLogEnabled = YES;
   if ([autoLog isKindOfClass:[NSNumber class]]) {
-    BOOL value = [((NSNumber *)autoLog) boolValue];
-    settings.autoLogAppEventsEnabled = value;
-    NSLog(@"[AllInOneSdk] Facebook SDK: autoLogAppEventsEnabled=%@",
-          value ? @"YES" : @"NO");
-  } else {
-    NSLog(@"[AllInOneSdk] Facebook SDK: autoLogAppEventsEnabled not set "
-          @"(value=%@), left unchanged",
-          autoLog ?: @"(nil)");
+    autoLogEnabled = [((NSNumber *)autoLog) boolValue];
   }
+  settings.autoLogAppEventsEnabled = autoLogEnabled;
+  NSLog(@"[AllInOneSdk] Facebook SDK: autoLogAppEventsEnabled=%@",
+        autoLogEnabled ? @"YES" : @"NO");
 
   settings.isSKAdNetworkReportEnabled = YES;
   NSLog(@"[AllInOneSdk] Facebook SDK: isSKAdNetworkReportEnabled=YES");
 
   id advertiser = args[@"advertiserIdCollectionEnabled"];
+  BOOL collectAdvertiserId = YES;
   if ([advertiser isKindOfClass:[NSNumber class]]) {
-    BOOL value = [((NSNumber *)advertiser) boolValue];
-    settings.advertiserIDCollectionEnabled = value;
-    settings.advertiserTrackingEnabled = value;
-    NSLog(@"[AllInOneSdk] Facebook SDK: advertiserIDCollectionEnabled=%@",
-          value ? @"YES" : @"NO");
-    NSLog(@"[AllInOneSdk] Facebook SDK: advertiserTrackingEnabled=%@",
-          value ? @"YES" : @"NO");
-  } else {
-    NSLog(@"[AllInOneSdk] Facebook SDK: advertiserIdCollectionEnabled not set "
-          @"(value=%@), left unchanged",
-          advertiser ?: @"(nil)");
+    collectAdvertiserId = [((NSNumber *)advertiser) boolValue];
   }
+  // Info.plist keeps advertiser collection off so the SDK cannot read the
+  // identifier before the user answers. Set it from the ATT result before
+  // any event is logged. On iOS 17+ the SDK also reads ATT itself.
+  BOOL advertiserTrackingEnabled =
+      collectAdvertiserId && AllInOneTrackingAuthorized();
+  settings.advertiserIDCollectionEnabled = advertiserTrackingEnabled;
+  settings.isAdvertiserTrackingEnabled = advertiserTrackingEnabled;
+  NSLog(@"[AllInOneSdk] Facebook SDK: isAdvertiserTrackingEnabled=%@ (ATT=%@)",
+        advertiserTrackingEnabled ? @"YES" : @"NO",
+        AllInOneTrackingStatusName());
 
   [settings enableLoggingBehavior:FBSDKLoggingBehaviorAppEvents];
   [settings enableLoggingBehavior:FBSDKLoggingBehaviorDeveloperErrors];
@@ -187,6 +416,13 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
   [[FBSDKApplicationDelegate sharedInstance] initializeSDK];
 
   @try {
+    // Meta's iOS 14 campaign check looks for this install/open event.
+    // A custom event can arrive in Events Manager while this one is missing,
+    // and the SDK/SKAdNetwork warning stays up.
+    if (autoLogEnabled) {
+      [[FBSDKAppEvents shared] activateApp];
+      NSLog(@"[AllInOneSdk] Facebook SDK: activateApp logged");
+    }
     NSDictionary *probeParameters = @{ @"source" : source ?: @"unknown" };
     [[FBSDKAppEvents shared] logEvent:@"all_in_one_sdk_ready"
                            parameters:probeParameters];
@@ -285,6 +521,9 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
       ![((NSNumber *)tracking) boolValue]) {
     [config disableTracking];
     NSLog(@"[AllInOneSdk] TikTok SDK: tracking disabled");
+  } else if (!AllInOneTrackingAuthorized()) {
+    [config disableTracking];
+    NSLog(@"[AllInOneSdk] TikTok SDK: tracking disabled (ATT not authorized)");
   }
 
   NSLog(@"[AllInOneSdk] TikTok SDK: initializing (appId=%@, tiktokAppId=%@, "
@@ -310,8 +549,37 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
       }];
 }
 
+- (BOOL)callUsesTrackingData:(NSString *)method {
+  return [@[
+    @"configureFacebookSdk",
+    @"trackFacebookEvent",
+    @"flushFacebookEvents",
+    @"configureFirebaseSdk",
+    @"configureTikTokSdk",
+    @"trackTikTokEvent",
+    @"flushTikTokEvents",
+  ] containsObject:method];
+}
+
 - (void)handleMethodCall:(FlutterMethodCall *)call
                   result:(FlutterResult)result {
+  if ([@"requestTrackingAuthorization" isEqualToString:call.method]) {
+    AllInOnePerformAfterTrackingAuthorization(^{
+      result(AllInOneTrackingStatusName());
+    });
+    return;
+  }
+  if ([self callUsesTrackingData:call.method]) {
+    AllInOnePerformAfterTrackingAuthorization(^{
+      [self handleMethodCallAfterTrackingAuthorization:call result:result];
+    });
+    return;
+  }
+  [self handleMethodCallAfterTrackingAuthorization:call result:result];
+}
+
+- (void)handleMethodCallAfterTrackingAuthorization:(FlutterMethodCall *)call
+                                            result:(FlutterResult)result {
   if ([@"getPlatformVersion" isEqualToString:call.method]) {
     result([@"iOS "
         stringByAppendingString:[[UIDevice currentDevice] systemVersion]]);
@@ -398,7 +666,15 @@ static void AllInOneApplyFacebookGraphAPIVersion(void) {
       return;
     }
     NSDictionary *args = (NSDictionary *)call.arguments;
-    [self configureFirebaseWithDictionary:args];
+    if (![self configureFirebaseWithDictionary:args]) {
+      [[NSUserDefaults standardUserDefaults]
+          removeObjectForKey:kAllInOneFirebaseConfigKey];
+      result([FlutterError
+          errorWithCode:@"firebase_init_failed"
+                message:@"Firebase API key is missing or not 39 characters"
+                details:nil]);
+      return;
+    }
     [[NSUserDefaults standardUserDefaults]
         setObject:args
            forKey:kAllInOneFirebaseConfigKey];

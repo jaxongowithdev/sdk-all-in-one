@@ -17,9 +17,10 @@ All-in-one Flutter SDK plugin.
   s.dependency 'Flutter'
   s.dependency 'FirebaseCore'
   s.dependency 'FirebaseAnalytics'
-  s.dependency 'FBSDKCoreKit', '~> 18.0'
+  s.dependency 'FBSDKCoreKit', '~> 19.0'
   s.dependency 'TikTokBusinessSDK'
-  s.platform = :ios, '13.0'
+  s.frameworks = 'AppTrackingTransparency'
+  s.platform = :ios, '15.0'
   s.script_phases = [
     {
       :name => 'Import Facebook iOS config',

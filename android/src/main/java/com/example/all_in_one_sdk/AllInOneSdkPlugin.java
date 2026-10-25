@@ -399,6 +399,10 @@ public class AllInOneSdkPlugin implements FlutterPlugin, MethodCallHandler {
         result.success("Android " + Build.VERSION.RELEASE);
         return;
 
+      case "requestTrackingAuthorization":
+        result.success("notSupported");
+        return;
+
       case "configureFacebookSdk": {
         Object raw = call.arguments;
         if (!(raw instanceof Map)) {

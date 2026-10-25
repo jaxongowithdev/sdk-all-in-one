@@ -16,6 +16,14 @@ class MethodChannelAllInOneSdk extends AllInOneSdkPlatform {
   }
 
   @override
+  Future<String> requestTrackingAuthorization() async {
+    final status = await methodChannel.invokeMethod<String>(
+      'requestTrackingAuthorization',
+    );
+    return status ?? 'notDetermined';
+  }
+
+  @override
   Future<void> configureFacebookSdk(Map<String, Object?> arguments) async {
     await methodChannel.invokeMethod<void>('configureFacebookSdk', arguments);
   }

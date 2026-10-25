@@ -7,7 +7,7 @@ require 'open3'
 
 PLIST_BUDDY = '/usr/libexec/PlistBuddy'
 SKAD_IDS = %w[v9wttpbfk9.skadnetwork n38lu8286q.skadnetwork].freeze
-TRACKING_USAGE = 'This identifier is used to measure which ads brought you to the app.'
+TRACKING_USAGE = 'Cram Binder uses this identifier to measure which ads brought you to the app.'
 
 pods_root = ENV['PODS_ROOT']
 candidates = []
@@ -53,8 +53,8 @@ if missing?(plist, 'Print :NSUserTrackingUsageDescription')
 end
 
 {
-  'FacebookAdvertiserIDCollectionEnabled' => true,
-  'FacebookAdvertiserTrackingEnabled' => true,
+  'FacebookAdvertiserIDCollectionEnabled' => false,
+  'FacebookAdvertiserTrackingEnabled' => false,
   'FacebookAutoLogAppEventsEnabled' => true,
 }.each do |key, value|
   next unless missing?(plist, "Print :#{key}")

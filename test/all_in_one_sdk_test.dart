@@ -11,6 +11,9 @@ class MockAllInOneSdkPlatform
   Future<String?> getPlatformVersion() => Future.value('42');
 
   @override
+  Future<String> requestTrackingAuthorization() => Future.value('authorized');
+
+  @override
   Future<void> configureFacebookSdk(Map<String, Object?> arguments) async {}
 
   @override

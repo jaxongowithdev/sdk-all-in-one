@@ -14,4 +14,10 @@ class AllInOneSdk {
   Future<String?> getPlatformVersion() {
     return AllInOneSdkPlatform.instance.getPlatformVersion();
   }
+
+  /// Presents the iOS App Tracking Transparency prompt, if still needed,
+  /// and completes only after the user has answered it.
+  static Future<String> requestTrackingAuthorization() {
+    return AllInOneSdkPlatform.instance.requestTrackingAuthorization();
+  }
 }
