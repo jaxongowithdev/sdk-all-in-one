@@ -43,6 +43,10 @@ class _MyAppState extends State<MyApp> {
         autoLogAppEventsEnabled: true,
         advertiserIdCollectionEnabled: true,
       ),
+        tenjin: TenjinSdkConfig(
+          sdkKey: 'YOUR_TENJIN_SDK_KEY',
+          debugLogs: true,
+        ),
       );
   }
 

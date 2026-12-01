@@ -33,6 +33,9 @@ class MockAllInOneSdkPlatform
 
   @override
   Future<void> flushTikTokEvents() async {}
+
+  @override
+  Future<void> configureTenjinSdk(Map<String, Object?> arguments) async {}
 }
 
 void main() {

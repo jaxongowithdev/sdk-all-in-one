@@ -7,6 +7,7 @@ export 'src/models/firebase_dynamic_config.dart';
 export 'src/sdk_bootstrap.dart';
 export 'src/models/tiktok_sdk_config.dart';
 export 'src/tiktok_sdk.dart';
+export 'src/models/tenjin_sdk_config.dart';
 
 import 'all_in_one_sdk_platform_interface.dart';
 

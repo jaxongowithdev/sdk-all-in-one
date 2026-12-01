@@ -516,6 +516,13 @@ public class AllInOneSdkPlugin implements FlutterPlugin, MethodCallHandler {
         result.success(null);
         return;
 
+      case "configureTenjinSdk":
+        // Tenjin is initialized on iOS. No-op on Android so apply(tenjin:) does
+        // not throw.
+        Log.i(TAG, "configureTenjinSdk: ignored (Tenjin SDK is iOS-only)");
+        result.success(null);
+        return;
+
       default:
         result.notImplemented();
     }

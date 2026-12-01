@@ -19,6 +19,7 @@ All-in-one Flutter SDK plugin.
   s.dependency 'FirebaseAnalytics'
   s.dependency 'FBSDKCoreKit', '~> 19.0'
   s.dependency 'TikTokBusinessSDK'
+  s.dependency 'TenjinSDK'
   s.frameworks = 'AppTrackingTransparency'
   s.platform = :ios, '15.0'
   s.script_phases = [

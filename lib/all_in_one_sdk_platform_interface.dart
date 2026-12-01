@@ -60,4 +60,8 @@ abstract class AllInOneSdkPlatform extends PlatformInterface {
   Future<void> flushTikTokEvents() {
     throw UnimplementedError('flushTikTokEvents() has not been implemented.');
   }
+
+  Future<void> configureTenjinSdk(Map<String, Object?> arguments) {
+    throw UnimplementedError('configureTenjinSdk() has not been implemented.');
+  }
 }

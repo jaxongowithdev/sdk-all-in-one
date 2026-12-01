@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../all_in_one_sdk_platform_interface.dart';
 import 'models/facebook_sdk_config.dart';
 import 'models/firebase_dynamic_config.dart';
+import 'models/tenjin_sdk_config.dart';
 import 'models/tiktok_sdk_config.dart';
 
 /// Initializes Firebase and Facebook using configs from your host / API.
@@ -19,35 +20,93 @@ class SdkBootstrap {
     FirebaseDynamicConfig? firebase,
     FacebookSdkConfig? facebook,
     TikTokSdkConfig? tiktok,
+    TenjinSdkConfig? tenjin,
   }) async {
-    try {
-      if (firebase != null) {
+    var firebaseOk = firebase == null;
+    var facebookOk = facebook == null;
+    var tiktokOk = tiktok == null;
+    var tenjinOk = tenjin == null;
+    Object? fatalError;
+    StackTrace? fatalStack;
+
+    if (firebase != null) {
+      try {
         await AllInOneSdkPlatform.instance.configureFirebaseSdk(
           firebase.toPersistMap(),
         );
+        firebaseOk = true;
+      } catch (e, stack) {
+        // A bad Firebase key must not block Facebook or TikTok.
+        // ignore: avoid_print — intentional for release logcat
+        print('[AllInOneSdk] Firebase configure failed, continuing: $e');
+        if (kDebugMode) {
+          debugPrint(stack.toString());
+        }
       }
-      if (facebook != null) {
+    }
+
+    if (facebook != null) {
+      try {
         await AllInOneSdkPlatform.instance.configureFacebookSdk(
           facebook.toChannelMap(),
         );
+        facebookOk = true;
+      } catch (e, stack) {
+        fatalError ??= e;
+        fatalStack ??= stack;
+        // ignore: avoid_print — intentional for release logcat
+        print('[AllInOneSdk] Facebook configure failed: $e');
+        if (kDebugMode) {
+          debugPrint(stack.toString());
+        }
       }
-      if (tiktok != null) {
+    }
+
+    if (tiktok != null) {
+      try {
         await AllInOneSdkPlatform.instance.configureTikTokSdk(
           tiktok.toChannelMap(),
         );
+        tiktokOk = true;
+      } catch (e, stack) {
+        fatalError ??= e;
+        fatalStack ??= stack;
+        // ignore: avoid_print — intentional for release logcat
+        print('[AllInOneSdk] TikTok configure failed: $e');
+        if (kDebugMode) {
+          debugPrint(stack.toString());
+        }
       }
-      // ignore: avoid_print — intentional for release logcat (I/flutter tag)
-      print(
-        '[AllInOneSdk] SdkBootstrap.apply ok '
-        '(firebase=${firebase != null}, facebook=${facebook != null}, '
-        'tiktok=${tiktok != null})',
+    }
+
+    if (tenjin != null) {
+      try {
+        await AllInOneSdkPlatform.instance.configureTenjinSdk(
+          tenjin.toChannelMap(),
+        );
+        tenjinOk = true;
+      } catch (e, stack) {
+        // A missing Tenjin key must not block the other SDKs.
+        // ignore: avoid_print — intentional for release logcat
+        print('[AllInOneSdk] Tenjin configure failed, continuing: $e');
+        if (kDebugMode) {
+          debugPrint(stack.toString());
+        }
+      }
+    }
+
+    // ignore: avoid_print — intentional for release logcat
+    print(
+      '[AllInOneSdk] SdkBootstrap.apply done '
+      '(firebase=$firebaseOk, facebook=$facebookOk, tiktok=$tiktokOk, '
+      'tenjin=$tenjinOk)',
+    );
+
+    if (fatalError != null) {
+      Error.throwWithStackTrace(
+        fatalError,
+        fatalStack ?? StackTrace.current,
       );
-    } catch (e, stack) {
-      print('[AllInOneSdk] SdkBootstrap.apply FAILED: $e');
-      if (kDebugMode) {
-        debugPrint(stack.toString());
-      }
-      rethrow;
     }
   }
 }

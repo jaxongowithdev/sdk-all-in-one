@@ -1,6 +1,6 @@
 # all_in_one_sdk
 
-All-in-one Flutter SDK for dynamic Firebase, Facebook, and TikTok configuration.
+All-in-one Flutter SDK for dynamic Firebase, Facebook, TikTok, and Tenjin configuration.
 
 ## Important — Android setup
 
@@ -34,7 +34,7 @@ dependencies:
 
 ## API Response Format
 
-Your backend returns a JSON object. Flutter parses each block with `FirebaseDynamicConfig.fromApiMap`, `FacebookSdkConfig.fromApiMap`, and `TikTokSdkConfig.fromApiMap`, then calls `SdkBootstrap.apply`.
+Your backend returns a JSON object. Flutter parses each block with `FirebaseDynamicConfig.fromApiMap`, `FacebookSdkConfig.fromApiMap`, `TikTokSdkConfig.fromApiMap`, and `TenjinSdkConfig.fromApiMap`, then calls `SdkBootstrap.apply`.
 
 Each top-level key is optional — omit or set `null` to skip that SDK.
 
@@ -57,6 +57,9 @@ Each top-level key is optional — omit or set `null` to skip that SDK.
     "appId": "com.cakhiatv.orbit.app",
     "tiktokAppId": "YOUR_TIKTOK_APP_ID",
     "accessToken": "your-access-token"
+  },
+  "tenjin": {
+    "sdkKey": "YOUR_TENJIN_SDK_KEY"
   }
 }
 ```
@@ -66,6 +69,7 @@ Each top-level key is optional — omit or set `null` to skip that SDK.
 | `firebase` | `googleAppId`, `gcmSenderId`, `apiKey`, `projectId`, `storageBucket` | `isAnalyticsEnabled` → `true` · `bundleId` → host app bundle id (iOS) |
 | `facebook` | `applicationId`, `clientToken` | `displayName`, `autoLogAppEventsEnabled`, `advertiserIdCollectionEnabled` |
 | `tiktok` | `appId`, `tiktokAppId`, `accessToken` | `debugModeEnabled` → `false` · `autoTrackingEnabled` / `trackingEnabled` → `true` |
+| `tenjin` | `sdkKey` | `debugLogs` → off |
 
 **Full example (all keys):**
 
@@ -94,6 +98,10 @@ Each top-level key is optional — omit or set `null` to skip that SDK.
     "debugModeEnabled": false,
     "autoTrackingEnabled": true,
     "trackingEnabled": true
+  },
+  "tenjin": {
+    "sdkKey": "YOUR_TENJIN_SDK_KEY",
+    "debugLogs": true
   }
 }
 ```
@@ -178,6 +186,24 @@ network access, consent settings, and the app ID/client token being valid.
 | `autoTrackingEnabled` | No | — | Default `true`; set `false` to disable auto events |
 | `trackingEnabled` | No | — | Default `true`; set `false` to stop all events |
 
+### Tenjin
+
+**iOS only.** Android accepts `configureTenjinSdk` and does nothing, so `SdkBootstrap.apply(tenjin: ...)` does not throw there.
+
+Put the SDK key from the Tenjin dashboard in the remote JSON. Do not hardcode it in the host app. On iOS the plugin calls `TenjinSDK.initialize` then `connect`, caches the map, and applies it again on the next launch.
+
+Xcode shows the result on both Debug and Release:
+
+- `[AllInOneSdk] Tenjin connect OK attribution=...`
+- `[AllInOneSdk] Tenjin connect FAILED domain=... code=...`
+
+Set `debugLogs` to `true` to also forward Tenjin's own logs as `[Tenjin] ...`. The plugin does not call `requestTrackingAuthorization`. If `NSUserTrackingUsageDescription` is missing, connect still runs and tracking stays off.
+
+| Key | Required | Aliases | Notes |
+|-----|----------|---------|-------|
+| `sdkKey` | Yes | `apiKey`, `apiToken` | Tenjin dashboard SDK key |
+| `debugLogs` | No | — | Default off. `true` enables Tenjin verbose logs |
+
 ## Usage
 
 ```dart
@@ -188,6 +214,7 @@ Future<void> initFromApi(Map<String, dynamic> api) async {
     firebase: FirebaseDynamicConfig.tryFromApiMap(api['firebase']),
     facebook: FacebookSdkConfig.tryFromApiMap(api['facebook']),
     tiktok: TikTokSdkConfig.tryFromApiMap(api['tiktok']),
+    tenjin: TenjinSdkConfig.tryFromApiMap(api['tenjin']),
   );
 }
 ```
@@ -220,6 +247,10 @@ await SdkBootstrap.apply(
     'autoTrackingEnabled': true,
     'trackingEnabled': true,
   }),
+  tenjin: TenjinSdkConfig.fromApiMap({
+    'sdkKey': 'YOUR_TENJIN_SDK_KEY',
+    'debugLogs': true,
+  }),
 );
 ```
 
@@ -228,6 +259,7 @@ await SdkBootstrap.apply(
 - `firebase: null` → skip Firebase init
 - `facebook: null` → skip Facebook init
 - `tiktok: null` → skip TikTok init (Android always no-op)
+- `tenjin: null` → skip Tenjin init (Android always no-op)
 - all `null` → SDK init is skipped completely
 
 ## Android vs iOS (no `google-services.json`)
@@ -237,6 +269,7 @@ await SdkBootstrap.apply(
 | Config | `FIROptions` from API | `FirebaseOptions` from API |
 | Analytics | Works with options only | Also needs `R.string.google_app_id` |
 | TikTok | Native SDK initialized | Ignored (no-op) |
+| Tenjin | `initialize` + `connect` from `sdkKey` | Ignored (no-op) |
 
 This plugin handles Android **without** `google-services.json` (config from API only, like iOS):
 

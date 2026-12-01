@@ -57,4 +57,9 @@ class MethodChannelAllInOneSdk extends AllInOneSdkPlatform {
   Future<void> flushTikTokEvents() async {
     await methodChannel.invokeMethod<void>('flushTikTokEvents');
   }
+
+  @override
+  Future<void> configureTenjinSdk(Map<String, Object?> arguments) async {
+    await methodChannel.invokeMethod<void>('configureTenjinSdk', arguments);
+  }
 }

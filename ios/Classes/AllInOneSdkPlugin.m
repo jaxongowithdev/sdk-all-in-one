@@ -4,6 +4,7 @@
 #import <FBSDKCoreKit/FBSDKCoreKit.h>
 #import <FirebaseAnalytics/FirebaseAnalytics.h>
 #import <FirebaseCore/FirebaseCore.h>
+#import <TenjinSDK/TenjinSDK.h>
 #import <TikTokBusinessSDK/TikTokBusiness.h>
 #import <TikTokBusinessSDK/TikTokBaseEvent.h>
 #import <UIKit/UIKit.h>
@@ -14,6 +15,8 @@ static NSString *const kAllInOneFacebookConfigKey =
     @"all_in_one_sdk_cached_facebook_config";
 static NSString *const kAllInOneTikTokConfigKey =
     @"all_in_one_sdk_cached_tiktok_config";
+static NSString *const kAllInOneTenjinConfigKey =
+    @"all_in_one_sdk_cached_tenjin_config";
 
 // Event auto-sent once TikTok SDK init succeeds (hardcoded). Fires on the
 // configure call and on cached auto-init at every app launch.
@@ -37,7 +40,17 @@ static NSInteger gAttAttempts = 0;
 static NSMutableArray *gAttWaiters = nil;
 static NSArray *gAttObservers = nil;
 
+static BOOL AllInOneTrackingUsageDescriptionPresent(void) {
+  id usage = [[NSBundle mainBundle]
+      objectForInfoDictionaryKey:@"NSUserTrackingUsageDescription"];
+  return [usage isKindOfClass:[NSString class]] &&
+         [(NSString *)usage length] > 0;
+}
+
 static NSString *AllInOneTrackingStatusName(void) {
+  if (!AllInOneTrackingUsageDescriptionPresent()) {
+    return @"notDetermined";
+  }
   if (@available(iOS 14, *)) {
     switch ([ATTrackingManager trackingAuthorizationStatus]) {
       case ATTrackingManagerAuthorizationStatusAuthorized:
@@ -54,6 +67,9 @@ static NSString *AllInOneTrackingStatusName(void) {
 }
 
 static BOOL AllInOneTrackingAuthorized(void) {
+  if (!AllInOneTrackingUsageDescriptionPresent()) {
+    return NO;
+  }
   if (@available(iOS 14, *)) {
     return [ATTrackingManager trackingAuthorizationStatus] ==
            ATTrackingManagerAuthorizationStatusAuthorized;
@@ -114,6 +130,13 @@ static void AllInOneObserveActivation(void) {
 static void AllInOneRequestTrackingAuthorizationWhenActive(void) {
   void (^work)(void) = ^{
     if (gAttFinished || gAttRequestInFlight) {
+      return;
+    }
+    // Asking without this key terminates the process.
+    if (!AllInOneTrackingUsageDescriptionPresent()) {
+      NSLog(@"[AllInOneSdk] ATT skipped "
+            @"(NSUserTrackingUsageDescription missing)");
+      AllInOneCompleteTrackingAuthorization();
       return;
     }
     if (@available(iOS 14, *)) {
@@ -239,6 +262,10 @@ static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
   NSDictionary *cachedTikTok = [[NSUserDefaults standardUserDefaults]
       dictionaryForKey:kAllInOneTikTokConfigKey];
   [self configureTikTokWithDictionary:cachedTikTok];
+
+  NSDictionary *cachedTenjin = [[NSUserDefaults standardUserDefaults]
+      dictionaryForKey:kAllInOneTenjinConfigKey];
+  [self configureTenjinWithDictionary:cachedTenjin];
 }
 
 - (BOOL)isValidFirebaseAPIKey:(NSString *)apiKey {
@@ -549,6 +576,44 @@ static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
       }];
 }
 
+- (BOOL)configureTenjinWithDictionary:(NSDictionary *)args {
+  if (![args isKindOfClass:[NSDictionary class]]) {
+    return NO;
+  }
+  NSString *sdkKey = args[@"sdkKey"];
+  if (![sdkKey isKindOfClass:[NSString class]] || sdkKey.length == 0) {
+    NSLog(@"[AllInOneSdk] Tenjin: skipped (missing sdkKey)");
+    return NO;
+  }
+
+  id debugRaw = args[@"debugLogs"];
+  if ([debugRaw isKindOfClass:[NSNumber class]] &&
+      [((NSNumber *)debugRaw) boolValue]) {
+    [TenjinSDK setLogHandler:^(NSString *message) {
+      NSLog(@"[Tenjin] %@", message);
+    }];
+    [TenjinSDK debugLogs];
+    NSLog(@"[AllInOneSdk] Tenjin: debugLogs ON");
+  }
+
+  NSLog(@"[AllInOneSdk] Tenjin: initialize keyLength=%lu",
+        (unsigned long)sdkKey.length);
+  [TenjinSDK initialize:sdkKey];
+  NSLog(@"[AllInOneSdk] Tenjin: connect");
+  [TenjinSDK connect];
+  [[TenjinSDK sharedInstance]
+      getAttributionInfo:^(NSDictionary *attributionInfo, NSError *error) {
+        if (error != nil) {
+          NSLog(@"[AllInOneSdk] Tenjin connect FAILED domain=%@ code=%ld %@",
+                error.domain, (long)error.code, error.localizedDescription);
+          return;
+        }
+        NSLog(@"[AllInOneSdk] Tenjin connect OK attribution=%@",
+              attributionInfo ?: @{});
+      }];
+  return YES;
+}
+
 - (BOOL)callUsesTrackingData:(NSString *)method {
   return [@[
     @"configureFacebookSdk",
@@ -558,6 +623,7 @@ static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
     @"configureTikTokSdk",
     @"trackTikTokEvent",
     @"flushTikTokEvents",
+    @"configureTenjinSdk",
   ] containsObject:method];
 }
 
@@ -762,6 +828,27 @@ static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
     [self configureTikTokWithDictionary:args];
     [[NSUserDefaults standardUserDefaults] setObject:args
                                               forKey:kAllInOneTikTokConfigKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    result(nil);
+    return;
+  }
+
+  if ([@"configureTenjinSdk" isEqualToString:call.method]) {
+    if (![call.arguments isKindOfClass:[NSDictionary class]]) {
+      result([FlutterError errorWithCode:@"bad_args"
+                                 message:@"configureTenjinSdk expects a map"
+                                 details:nil]);
+      return;
+    }
+    NSDictionary *args = (NSDictionary *)call.arguments;
+    if (![self configureTenjinWithDictionary:args]) {
+      result([FlutterError errorWithCode:@"tenjin_init_failed"
+                                 message:@"Tenjin sdkKey is missing"
+                                 details:nil]);
+      return;
+    }
+    [[NSUserDefaults standardUserDefaults] setObject:args
+                                              forKey:kAllInOneTenjinConfigKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
     result(nil);
     return;
