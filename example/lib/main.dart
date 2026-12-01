@@ -26,6 +26,9 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _initAllInOneSdk() async {
+      // Same shape as remote sdk.json. Tenjin sdkKey is not hardcoded here.
+      final remote = <String, Object?>{};
+      final tenjinRaw = remote['tenjin'];
       await SdkBootstrap.apply(
         firebase: FirebaseDynamicConfig(
         googleAppId: '1:1234567890:android:abcdef123456',
@@ -43,10 +46,11 @@ class _MyAppState extends State<MyApp> {
         autoLogAppEventsEnabled: true,
         advertiserIdCollectionEnabled: true,
       ),
-        tenjin: TenjinSdkConfig(
-          sdkKey: 'YOUR_TENJIN_SDK_KEY',
-          debugLogs: true,
-        ),
+        tenjin: tenjinRaw is Map
+            ? TenjinSdkConfig.tryFromApiMap(
+                Map<Object?, Object?>.from(tenjinRaw),
+              )
+            : null,
       );
   }
 
