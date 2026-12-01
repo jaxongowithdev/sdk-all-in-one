@@ -134,11 +134,13 @@ Same keys on Android and iOS. `SdkBootstrap.apply` writes `applicationId`,
 `clientToken`, and `displayName` into the Facebook SDK at runtime, and turns on
 SKAdNetwork reporting.
 
-On iOS, the plugin also merges the keys Apple only reads from the host
-`Info.plist` the next time the app is built: Meta's two `SKAdNetworkItems`,
-`NSUserTrackingUsageDescription`, and the advertiser-tracking flags. If
-`FacebookAppID` is already present, it adds the `fb[APP_ID]` URL scheme.
-No hand-edited plist block is required for those entries.
+Do not add `NSUserTrackingUsageDescription` or `SKAdNetworkItems` to the host
+`Info.plist`. The plugin does not write those keys. Facebook, TikTok, and
+Tenjin still configure from `sdk.json`. Without the tracking string the plugin
+does not call `requestTrackingAuthorization`, so the app does not crash, and
+advertiser ID collection stays off. Without `SKAdNetworkItems`, SKAdNetwork
+postbacks stay off and Facebook sets `isSKAdNetworkReportEnabled` to false.
+App events, TikTok events, and Tenjin `connect` still run.
 
 | Key | Required | Aliases | Notes |
 |-----|----------|---------|-------|

@@ -22,13 +22,10 @@ All-in-one Flutter SDK plugin.
   s.dependency 'TenjinSDK'
   s.frameworks = 'AppTrackingTransparency'
   s.platform = :ios, '15.0'
-  s.script_phases = [
-    {
-      :name => 'Import Facebook iOS config',
-      :script => 'ruby "${PODS_TARGET_SRCROOT}/scripts/import_facebook_plist.rb"',
-      :execution_position => :before_compile
-    }
-  ]
+  # Do not run scripts/import_facebook_plist.rb. It writes
+  # NSUserTrackingUsageDescription and SKAdNetworkItems into the host
+  # Info.plist. Facebook, TikTok, and Tenjin still start from remote
+  # sdk.json; ATT and SKAdNetwork stay off when those keys are absent.
 
   # Flutter.framework does not contain a i386 slice.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }

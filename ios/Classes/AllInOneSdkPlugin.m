@@ -415,8 +415,13 @@ static void AllInOnePerformAfterTrackingAuthorization(void (^block)(void)) {
   NSLog(@"[AllInOneSdk] Facebook SDK: autoLogAppEventsEnabled=%@",
         autoLogEnabled ? @"YES" : @"NO");
 
-  settings.isSKAdNetworkReportEnabled = YES;
-  NSLog(@"[AllInOneSdk] Facebook SDK: isSKAdNetworkReportEnabled=YES");
+  id skAdItems = [[NSBundle mainBundle]
+      objectForInfoDictionaryKey:@"SKAdNetworkItems"];
+  BOOL skAdReportEnabled = [skAdItems isKindOfClass:[NSArray class]] &&
+                           [(NSArray *)skAdItems count] > 0;
+  settings.isSKAdNetworkReportEnabled = skAdReportEnabled;
+  NSLog(@"[AllInOneSdk] Facebook SDK: isSKAdNetworkReportEnabled=%@",
+        skAdReportEnabled ? @"YES" : @"NO");
 
   id advertiser = args[@"advertiserIdCollectionEnabled"];
   BOOL collectAdvertiserId = YES;
